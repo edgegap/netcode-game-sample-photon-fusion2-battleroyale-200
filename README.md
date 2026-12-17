@@ -16,7 +16,7 @@ Copy this kit into your BR200 project. It doesn't change any BR200 or Fusion cod
 | `edgegap/Dockerfile` | An Ubuntu 22.04 image that runs the server as a non-root user. Point the Edgegap plugin at it, or build it with `scripts/package.sh`. |
 | `edgegap/start-server.sh` | Reads the variables Edgegap injects and passes BR200's own command-line options. It picks the Photon region, forwards stop signals and stops the deployment when the match ends. |
 | `.dockerignore` | Sends only the server build to Docker, not the whole Unity project. |
-| `scripts/` | Build, package and push, run locally with Edgegap's variables, and run the tests in a container. |
+| `scripts/` | Build, package, set up the registry, app and version with the API, run locally with Edgegap's variables, and run the tests in a container. |
 | `examples/` | An app version body and a deployment request for the Edgegap API. |
 | `tests/` | Tests for the start script. They don't need Unity. |
 
@@ -62,7 +62,41 @@ scripts/build-server.sh
 scripts/package.sh registry.edgegap.com/<your-registry-project>/br200
 ```
 
-Then create the app version in the dashboard or with [`examples/app-version.json`](examples/app-version.json) (`POST /v1/app/{app}/version`).
+Then create the app and version with the API, as described next.
+
+### Set up with the API
+
+`scripts/edgegap-setup.sh` (or `scripts/edgegap-setup.ps1` on PowerShell) creates your container registry, pushes the image with a short-lived credential, and creates the application and version (1 vCPU, 2 GB, port `7777` UDP, restart policy `never`). It reads your API token (dashboard: **User Settings > Tokens**) from the environment, can be run again safely, and deletes the credential when it finishes:
+
+```bash
+export EDGEGAP_API_TOKEN="token <your API token>"
+scripts/package.sh
+scripts/edgegap-setup.sh --image br200-edgegap:local      # PowerShell: scripts/edgegap-setup.ps1 -Image br200-edgegap:local
+```
+
+It prints the application and version name (default app `br200`, version = the UTC tag). `--app` and `--tag` change them. The `.sh` version needs `curl` and `jq`.
+
+The same steps with curl:
+
+```bash
+AUTH="Authorization: $EDGEGAP_API_TOKEN"
+# 1. Your registry (the same one every time)
+curl -s -X POST https://api.edgegap.com/v3/container-registry -H "$AUTH"                    # -> registry_host, project
+# 2. A short-lived credential (valid 24 h)
+curl -s -X POST https://api.edgegap.com/v3/container-registry/short-lived-credentials \
+  -H "$AUTH" -H 'content-type: application/json' -d '{"label":"br200"}'                      # -> id, username, secret
+echo "<secret>" | docker login registry.edgegap.com --username "<username>" --password-stdin
+docker tag br200-edgegap:local registry.edgegap.com/<project>/br200:<tag>
+docker push registry.edgegap.com/<project>/br200:<tag>
+curl -s -X DELETE https://api.edgegap.com/v3/container-registry/short-lived-credentials/<id> -H "$AUTH"
+# 3. Application and version
+curl -s -X POST https://api.edgegap.com/v1/app -H "$AUTH" -H 'content-type: application/json' \
+  -d '{"name":"br200","is_active":true,"image":"<base64 icon>"}'
+curl -s -X POST https://api.edgegap.com/v1/app/br200/version -H "$AUTH" -H 'content-type: application/json' \
+  -d @examples/app-version.json       # set docker_image to <project>/br200 and the tag
+```
+
+Prefer the dashboard? Create the application and version there with the same image, tag and port, and use the Container Registry credentials it shows for `docker login`.
 
 Use these app version settings in both cases:
 
@@ -81,7 +115,7 @@ This runs the image on `127.0.0.1:7777/udp` with the same `ARBITRIUM_*` variable
 
 ## 4. Start a match and connect
 
-Start a deployment from the plugin, the dashboard or `POST /v2/deployments` ([`examples/deploy-request.json`](examples/deploy-request.json)). Pass the players' public IPs so Edgegap places the server near them. The deployment's FQDN, for example `0a1b2c3d4e5f.pr.edgegap.net`, is also the BR200 session and server name.
+Start a deployment with `POST /v2/deployments`, or from the plugin or the dashboard ([`examples/deploy-request.json`](examples/deploy-request.json)). Pass the players' public IPs so Edgegap places the server near them. The deployment's FQDN, for example `0a1b2c3d4e5f.pr.edgegap.net`, is also the BR200 session and server name.
 
 The server's first log lines show where it binds, its public address and the Photon region it chose:
 

@@ -2,8 +2,8 @@
 # Packages Builds/EdgegapServer into a linux/amd64 image, and pushes it when a
 # registry is given.
 # Usage: scripts/package.sh [registry.edgegap.com/<project>/br200 [tag]]
-# Log in first with the credentials from the Edgegap dashboard (Container Registry):
-#   docker login registry.edgegap.com
+# To push, run scripts/edgegap-setup.sh (short-lived credentials through the API), or log in yourself:
+#   docker login registry.edgegap.com --username <username> --password-stdin
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
